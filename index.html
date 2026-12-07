@@ -729,6 +729,7 @@ body::before{inset:-8%;background:radial-gradient(1100px 720px at 8% -6%,var(--u
 @keyframes uiSheet{from{opacity:.4;transform:translateY(40px)}}
 @media (max-width:420px){ .kpi .v{font-size:20px} }
 
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .m-foot{background:rgba(0,0,0,.2)}}
 /* tko ne želi animacije (postavka sustava) — sve mirno */
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
@@ -3073,7 +3074,7 @@ var qrcode = function() {
 /* =========================================================
    PERLA NOTTE HACCP — jezgra: podaci, pomoćne funkcije, sinkronizacija
    ========================================================= */
-const APP_VER = '2.0.0';
+const APP_VER = '2.0.1';
 const LS = 'pnh_';
 const KOL = ['temp','cdez','dkv','ccp','prim','pun','prihodi','djelatnici','dobavljaci','proizvodi','strojevi','plan_cdez','posjeti','narudzbe'];
 const DOCS = ['temp','cdez','dkv','ccp','prim','pun'];
@@ -4282,7 +4283,11 @@ const REG = {
             ['Postupak',[['sr','Sredstvo (koncentracija)','flask'],['dz','Voda / razrjeđenje','drop'],['kt','Kontaktno vrijeme','clock'],['tv','Temperatura vode (°C)','therm'],['met','Mehaničko čišćenje','spark','select',()=>['DA','NE']]]]],
     cols:[['Zona','zona'],['Učestalost','uces'],['Sredstvo','sr'],['Razrjeđenje','dz'],['Kont. vrijeme','kt'],['Odgovoran','odg']]},
 };
-function heroReg(){ const d=REG[M.kol], r=M.rec; const t=d.title(r).replace(/^ · | · $/g,'').trim(); return {cls:'done', av:initials(t)||'+', name:d.one, main:t||'Novi zapis', badge:d.badge(r)||d.one}; }
+function heroReg(){ const d=REG[M.kol], r=M.rec;
+  /* novi zapis još nema naziva — title() tada vrati undefined; prije je to rušilo otvaranje prozora (ništa se nije spremalo) */
+  let t=''; try{ t=String(d.title(r)??'').replace(/^ · | · $/g,'').replace(/undefined/g,'').trim(); }catch(e){ t=''; }
+  let bd=''; try{ bd=String(d.badge?d.badge(r)??'':''); }catch(e){ bd=''; }
+  return {cls:'done', av:initials(t)||'+', name:d.one, main:t||'Novi zapis', badge:bd||d.one}; }
 function openReg(kol, id){
   const d=REG[kol]; const isNew=!id; const rec=isNew?(kol==='strojevi'?{id:'',oznaka:nextOznaka(),status:'Aktivan',vrsta:DB.strojevi[0]?.vrsta||'',model:DB.strojevi[0]?.model||'',vlasnik:DB.strojevi[0]?.vlasnik||''}:{id:''}):clone(byId(kol,id));
   M={kind:'reg', kol, rec, isNew};
