@@ -3074,7 +3074,7 @@ var qrcode = function() {
 /* =========================================================
    PERLA NOTTE HACCP — jezgra: podaci, pomoćne funkcije, sinkronizacija
    ========================================================= */
-const APP_VER = '2.0.1';
+const APP_VER = '2.0.2';
 const LS = 'pnh_';
 const KOL = ['temp','cdez','dkv','ccp','prim','pun','prihodi','djelatnici','dobavljaci','proizvodi','strojevi','plan_cdez','posjeti','narudzbe'];
 const DOCS = ['temp','cdez','dkv','ccp','prim','pun'];
@@ -3664,6 +3664,9 @@ async function syncNow(manual){
     Object.keys(snapDel).forEach(k=>{ if(DELETED[k]===snapDel[k]) delete DELETED[k]; });
     // 2) preuzimanje promjena
     let last = lsGet('lastPull', '1970-01-01T00:00:00Z'), changed=0;
+    // 2.0.2: sigurnosna mreža — oznaka zadnjeg preuzimanja ne smije biti u budućnosti
+    // (inače uređaj tiho prestane primati novosti, kao mobitel koji je stao na 18.09.)
+    if(!(new Date(last).getTime() <= Date.now()+10*60000)) last='1970-01-01T00:00:00Z';
     const since = new Date(new Date(last).getTime()-5000).toISOString();
     for(let off=0;;off+=1000){
       const res = await fetchT(`${base}?select=id,kol,data,deleted,updated_at&updated_at=gt.${encodeURIComponent(since)}&order=updated_at.asc&limit=1000&offset=${off}`, {headers:sbHeaders()});
@@ -3738,6 +3741,87 @@ function rtStart(){
 }
 function rtKick(){ if(!RT.ok) rtStart(); }
 
+/* ---------- 2.0.2: usporedba ovog uređaja s bazom ----------
+   Povuče SVE zapise iz baze (ne samo novosti) i usporedi ih s ovim uređajem.
+   Najprije samo pokaže razlike; ništa ne mijenja dok korisnik ne odabere. */
+let USK=null;
+const USK_NAZ={temp:'Temperatura',cdez:'Čišćenje i dezinfekcija',dkv:'Kontrola aparata',ccp:'Praćenje CCP',prim:'Prijem robe',pun:'Punjenje',
+  prihodi:'Prihodi',djelatnici:'Djelatnici',dobavljaci:'Dobavljači',proizvodi:'Proizvodi',strojevi:'Vending aparati',plan_cdez:'Plan čišćenja',posjeti:'Dolasci (QR)',narudzbe:'Narudžbe'};
+async function uskAnaliza(){
+  if(typeof AUTH==='undefined' || !AUTH || !AUTH.refresh_token || !SB.url || !SB.key) return toast('Ovaj uređaj nije spojen na bazu (rad samo na uređaju)','err');
+  if(!navigator.onLine) return toast('Nema interneta','err');
+  if(!await authFresh()) return toast('Prijava nije valjana – odjavite se i prijavite ponovno','err');
+  toast('Uspoređujem s bazom…');
+  try{
+    try{ await syncNow(); }catch(e){}
+    const base=SB.url.replace(/\/$/,'')+'/rest/v1/haccp_zapisi';
+    let rows=[];
+    for(let off=0;;off+=1000){
+      const res=await fetchT(`${base}?select=id,kol,data,deleted,updated_at&order=id.asc&limit=1000&offset=${off}`, {headers:sbHeaders()}, 30000);
+      if(!res.ok) throw new Error('Baza: '+res.status+' '+(await res.text()).slice(0,140));
+      const a=await res.json(); rows=rows.concat(a); if(a.length<1000) break;
+    }
+    const r={kol:{}, dolje:[], gore:[], brisi:[], maxU:'', ukBaza:0, ukOvdje:0, ceka:Object.keys(DIRTY).length+Object.keys(DELETED).length};
+    const cloud={};
+    rows.forEach(w=>{ if(w.updated_at>r.maxU) r.maxU=w.updated_at; if(!KOL.includes(w.kol)) return;
+      const id=w.id.slice(w.id.indexOf('|')+1); (cloud[w.kol]=cloud[w.kol]||{})[id]=w; });
+    KOL.forEach(k=>{
+      const c=cloud[k]||{}, loc={}; (DB[k]||[]).forEach(x=>loc[String(x.id)]=x);
+      const s={baza:0, ovdje:Object.keys(loc).length, dolje:0, gore:0, razl:0};
+      Object.entries(c).forEach(([id,w])=>{
+        const key=k+'|'+id, l=loc[id];
+        if(DIRTY[key] || DELETED[key]) return;                             // čeka slanje s ovog uređaja
+        if(w.deleted){ if(l){ r.brisi.push([k,id]); s.razl++; } return; }
+        s.baza++;
+        if(!l){ r.dolje.push([k,w.data]); s.dolje++; return; }
+        if(JSON.stringify(l)===JSON.stringify(w.data)) return;
+        if((l._u||0) > (w.data&&w.data._u||0)){ r.gore.push([k,id]); s.razl++; }
+        else { r.dolje.push([k,w.data]); s.razl++; }
+      });
+      Object.keys(loc).forEach(id=>{ const key=k+'|'+id; if(!c[id] && !DIRTY[key] && !DELETED[key]){ r.gore.push([k,id]); s.gore++; } });
+      r.kol[k]=s; r.ukBaza+=s.baza; r.ukOvdje+=s.ovdje;
+    });
+    USK=r; uskPrikaz();
+  }catch(e){ console.warn(e); toast('Usporedba nije uspjela: '+(e.message||e),'err'); }
+}
+function uskPrikaz(){
+  const r=USK; if(!r) return;
+  const ref=(String(SB.url).match(/https?:\/\/([^.]+)/)||[])[1]||'?';
+  const red=Object.entries(r.kol).filter(([,s])=>s.baza||s.ovdje).map(([k,s])=>`<tr><td>${esc(USK_NAZ[k]||k)}</td><td class="num">${s.baza}</td><td class="num">${s.ovdje}</td>
+      <td class="num" style="color:${s.dolje?'var(--orange)':'var(--muted)'}">${s.dolje||'—'}</td><td class="num" style="color:${s.gore?'var(--red)':'var(--muted)'}">${s.gore||'—'}</td><td class="num">${s.razl||'—'}</td></tr>`).join('');
+  const nD=r.dolje.length+r.brisi.length, nG=r.gore.length;
+  const ov=document.createElement('div'); ov.className='overlay'; ov.id='usk-ov';
+  ov.innerHTML=`<div class="modal wide"><div class="m-head"><div><div class="eyebrow">Usporedba s bazom</div><h2>Ovaj uređaj ↔ baza</h2></div>
+      <button class="x" onclick="document.getElementById('usk-ov').remove()">${ic('x')}</button></div>
+    <div class="m-body">
+      <div class="hint" style="margin:0 6px 10px">Baza: <b>${esc(ref)}</b> · prijavljen: <b>${esc(AUTH.email||'')}</b> · ${r.ceka?`<b style="color:var(--orange)">${r.ceka} unosa čeka slanje</b>`:'ništa ne čeka slanje'}<br>
+        Usporedite ovaj prozor na PC-u i na mobitelu: oznaka baze mora biti ista.</div>
+      <div class="grp" style="padding:4px 8px"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Podaci</th><th class="num">U bazi</th><th class="num">Ovdje</th><th class="num">Nema ovdje</th><th class="num">Nema u bazi</th><th class="num">Razlika</th></tr></thead>
+        <tbody>${red}<tr><td><b>Ukupno</b></td><td class="num"><b>${r.ukBaza}</b></td><td class="num"><b>${r.ukOvdje}</b></td><td class="num"><b>${r.kol?Object.values(r.kol).reduce((a,s)=>a+s.dolje,0):0}</b></td><td class="num"><b>${Object.values(r.kol).reduce((a,s)=>a+s.gore,0)}</b></td><td class="num"><b>${Object.values(r.kol).reduce((a,s)=>a+s.razl,0)}</b></td></tr></tbody></table></div></div>
+      <div class="hint" style="margin:10px 6px 0">${!nD&&!nG?'<b style="color:var(--green)">Ovaj uređaj ima točno iste podatke kao baza.</b>'
+        :`<b>Nema ovdje</b> = postoji u bazi, a ovaj uređaj to nema → „Preuzmi iz baze”.<br><b>Nema u bazi</b> = postoji samo na ovom uređaju (drugi uređaji i terenska to ne vide) → „Pošalji u bazu”.<br><b>Razlika</b> = zapis postoji na oba mjesta, ali se razlikuje; vrijedi novija izmjena.`}</div>
+    </div>
+    <div class="m-foot"><button class="btn cancel" onclick="document.getElementById('usk-ov').remove()">Zatvori</button>
+      ${nG?`<button class="btn" onclick="uskGore()">${ic('up')}Pošalji u bazu (${nG})</button>`:''}
+      ${nD?`<button class="btn pri" onclick="uskDolje()">${ic('down')}Preuzmi iz baze (${nD})</button>`:''}</div></div>`;
+  const st=document.getElementById('usk-ov'); if(st) st.remove();
+  document.body.appendChild(ov);
+}
+function uskDolje(){
+  const r=USK; if(!r) return; let n=0;
+  r.dolje.forEach(([k,d])=>{ if(!d||d.id==null) return; const i=DB[k].findIndex(x=>String(x.id)===String(d.id)); if(i>=0) DB[k][i]=d; else DB[k].push(d); n++; });
+  r.brisi.forEach(([k,id])=>{ const i=DB[k].findIndex(x=>String(x.id)===id); if(i>=0){ DB[k].splice(i,1); n++; } });
+  if(r.maxU){ const cap=new Date(Date.now()-60000).toISOString(); lsSet('lastPull', r.maxU<cap ? r.maxU : cap); }
+  saveDB(); const o=document.getElementById('usk-ov'); if(o) o.remove();
+  applyBrand(); render(); toast(`Preuzeto iz baze: ${n} zapisa`);
+}
+function uskGore(){
+  const r=USK; if(!r || !r.gore.length) return;
+  if(!confirm(`Poslati ${r.gore.length} zapisa s ovog uređaja u bazu?\n\nNakon toga ih vide i drugi uređaji i terenska aplikacija.`)) return;
+  r.gore.forEach(([k,id])=>{ DIRTY[k+'|'+id]=Date.now(); });
+  saveDB(); const o=document.getElementById('usk-ov'); if(o) o.remove();
+  toast(`Šaljem ${r.gore.length} zapisa…`); syncNow(true).then(()=>setTimeout(uskAnaliza, 600));
+}
 async function migrateOldCloud(){ // vraća broj prenesenih zapisa, -1 ako nije uspjelo
   try{
     const base=SB.url.replace(/\/$/,'')+'/rest/v1/';
@@ -5685,7 +5769,7 @@ function pgPostavke(){
       ${fr('key','#ff9500','Anon ključ', `<input id="sbKey" type="password" value="${esc(SB.key)}" placeholder="eyJ…" onchange="sbSave()">`)}
       ${fr('sync','#34c759','Stanje', `<span class="sync" onclick="syncNow(true)"></span>`)}
     </div>
-    <div class="actions" style="margin-top:10px"><button class="btn sm" onclick="syncNow(true)">${ic('sync')}Sinkroniziraj sada</button>${AUTH&&!AUTH.refresh_token?`<button class="btn sm pri" onclick="cloudConnect()">${ic('cloud')}Poveži s oblakom</button>`:''}<button class="btn sm dan" onclick="authLogout()">${ic('logout')}Odjava</button><button class="btn sm" onclick="pushAll()">${ic('up')}Pošalji sve podatke u oblak</button></div>
+    <div class="actions" style="margin-top:10px"><button class="btn sm" onclick="syncNow(true)">${ic('sync')}Sinkroniziraj sada</button><button class="btn sm" onclick="uskAnaliza()">${ic('list')}Usporedi s bazom</button>${AUTH&&!AUTH.refresh_token?`<button class="btn sm pri" onclick="cloudConnect()">${ic('cloud')}Poveži s oblakom</button>`:''}<button class="btn sm dan" onclick="authLogout()">${ic('logout')}Odjava</button><button class="btn sm" onclick="pushAll()">${ic('up')}Pošalji sve podatke u oblak</button></div>
     <div class="hint">Sinkronizacija je neobavezna – aplikacija radi i samo na ovom uređaju. Za PC ↔ mobitel na oba uređaja unesite isti URL i anon ključ (Supabase → Project Settings → API). Tablicu jednom kreirajte skriptom <b>supabase_setup.sql</b>.</div>
 
     <div class="sec">Sigurnosna kopija</div><div class="grp">
