@@ -3074,7 +3074,7 @@ var qrcode = function() {
 /* =========================================================
    PERLA NOTTE HACCP — jezgra: podaci, pomoćne funkcije, sinkronizacija
    ========================================================= */
-const APP_VER = '2.0.2';
+const APP_VER = '2.0.3';
 const LS = 'pnh_';
 const KOL = ['temp','cdez','dkv','ccp','prim','pun','prihodi','djelatnici','dobavljaci','proizvodi','strojevi','plan_cdez','posjeti','narudzbe'];
 const DOCS = ['temp','cdez','dkv','ccp','prim','pun'];
@@ -3817,7 +3817,7 @@ function uskDolje(){
 }
 function uskGore(){
   const r=USK; if(!r || !r.gore.length) return;
-  if(!confirm(`Poslati ${r.gore.length} zapisa s ovog uređaja u bazu?\n\nNakon toga ih vide i drugi uređaji i terenska aplikacija.`)) return;
+  if(!confirm(`Poslati ${r.gore.length} zapisa s ovog uređaja u bazu?\n\nŠalju se samo zapisi kojih u bazi nema ili su ovdje novije izmijenjeni. Starije verzije se ne šalju.\nNakon toga ih vide i drugi uređaji i terenska aplikacija.`)) return;
   r.gore.forEach(([k,id])=>{ DIRTY[k+'|'+id]=Date.now(); });
   saveDB(); const o=document.getElementById('usk-ov'); if(o) o.remove();
   toast(`Šaljem ${r.gore.length} zapisa…`); syncNow(true).then(()=>setTimeout(uskAnaliza, 600));
@@ -5769,7 +5769,7 @@ function pgPostavke(){
       ${fr('key','#ff9500','Anon ključ', `<input id="sbKey" type="password" value="${esc(SB.key)}" placeholder="eyJ…" onchange="sbSave()">`)}
       ${fr('sync','#34c759','Stanje', `<span class="sync" onclick="syncNow(true)"></span>`)}
     </div>
-    <div class="actions" style="margin-top:10px"><button class="btn sm" onclick="syncNow(true)">${ic('sync')}Sinkroniziraj sada</button><button class="btn sm" onclick="uskAnaliza()">${ic('list')}Usporedi s bazom</button>${AUTH&&!AUTH.refresh_token?`<button class="btn sm pri" onclick="cloudConnect()">${ic('cloud')}Poveži s oblakom</button>`:''}<button class="btn sm dan" onclick="authLogout()">${ic('logout')}Odjava</button><button class="btn sm" onclick="pushAll()">${ic('up')}Pošalji sve podatke u oblak</button></div>
+    <div class="actions" style="margin-top:10px"><button class="btn sm" onclick="syncNow(true)">${ic('sync')}Sinkroniziraj sada</button><button class="btn sm" onclick="uskAnaliza()">${ic('list')}Usporedi s bazom</button>${AUTH&&!AUTH.refresh_token?`<button class="btn sm pri" onclick="cloudConnect()">${ic('cloud')}Poveži s oblakom</button>`:''}<button class="btn sm dan" onclick="authLogout()">${ic('logout')}Odjava</button><button class="btn sm" onclick="pushAll()">${ic('up')}Pošalji u oblak (samo novije)</button></div>
     <div class="hint">Sinkronizacija je neobavezna – aplikacija radi i samo na ovom uređaju. Za PC ↔ mobitel na oba uređaja unesite isti URL i anon ključ (Supabase → Project Settings → API). Tablicu jednom kreirajte skriptom <b>supabase_setup.sql</b>.</div>
 
     <div class="sec">Sigurnosna kopija</div><div class="grp">
@@ -5805,9 +5805,11 @@ function sbSave(){
   lsSet('sb',SB); syncNow(true);
 }
 async function pushAll(){
+  /* 2.0.3: više se NE šalje sve naslijepo. Uređaj sa starim podacima (npr. mobitel koji je stao
+     na 18.09.) je tako preko novijih zapisa u bazi poslao svoje stare. Sada se najprije usporedi
+     s bazom, a u prozoru „Pošalji u bazu” šalje samo ono čega u bazi nema ili je ovdje novije. */
   if(!AUTH||!SB.key) return toast('Najprije se prijavite','err');
-  if(!await ask('Poslati sve podatke?','Svi zapisi s ovog uređaja bit će poslani u oblak. Koristite to jednom, na uređaju na kojem su podaci uvezeni.','Pošalji')) return;
-  markAllDirty(); syncNow(true);
+  uskAnaliza();
 }
 async function wipeAll(){
   if(!await ask('Obrisati sve podatke?','Brišu se svi podaci <b>samo na ovom uređaju</b> (podaci u oblaku ostaju). Preporuka: najprije napravite izvoz.','Obriši sve',true)) return;
