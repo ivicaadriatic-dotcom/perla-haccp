@@ -3074,7 +3074,7 @@ var qrcode = function() {
 /* =========================================================
    PERLA NOTTE HACCP — jezgra: podaci, pomoćne funkcije, sinkronizacija
    ========================================================= */
-const APP_VER = '2.0.3';
+const APP_VER = '2.0.4';
 const LS = 'pnh_';
 const KOL = ['temp','cdez','dkv','ccp','prim','pun','prihodi','djelatnici','dobavljaci','proizvodi','strojevi','plan_cdez','posjeti','narudzbe'];
 const DOCS = ['temp','cdez','dkv','ccp','prim','pun'];
@@ -3823,6 +3823,10 @@ function uskGore(){
   toast(`Šaljem ${r.gore.length} zapisa…`); syncNow(true).then(()=>setTimeout(uskAnaliza, 600));
 }
 async function migrateOldCloud(){ // vraća broj prenesenih zapisa, -1 ako nije uspjelo
+  /* 2.0.4: ISKLJUČENO. Prijenos iz stare aplikacije (tablice dokumenti/prihodi/registri) davno je
+     obavljen, a pokretao se na svakom novom pregledniku i u bazu vraćao STARE verzije zapisa
+     (8 proizvoda, VS-001 bez stanja skladišta, 13 prijema robe) preko novih. */
+  return 0;
   try{
     const base=SB.url.replace(/\/$/,'')+'/rest/v1/';
     const get=async (t,sel)=>{ const r=await fetch(`${base}${t}?select=${sel}&limit=100000`, {headers:sbHeaders()}); if(r.status===404) return []; if(!r.ok) throw new Error(t+' '+r.status); return r.json(); };
@@ -3840,6 +3844,7 @@ async function migrateOldCloud(){ // vraća broj prenesenih zapisa, -1 ako nije 
   }catch(e){ console.warn('migracija', e); return -1; }
 }
 async function importLocalOld(){ // podaci stare aplikacije spremljeni u ovom pregledniku (ista adresa)
+  return;   // 2.0.4: isključeno iz istog razloga kao migrateOldCloud
   try{
     if(DOCS.some(k=>DB[k].length) || lsGet('migLocal', false)) return;
     const hp={}; Object.keys(localStorage).filter(k=>/^hp26_/.test(k) && !/^hp26_(logo_base64|fs_|seq_)/.test(k)).forEach(k=>hp[k]=localStorage.getItem(k));
